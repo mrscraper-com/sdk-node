@@ -162,7 +162,6 @@ test("undocumented options never reach the wire", async () => {
     record: true,
     bundle: "full",
     saveResult: false,
-    tokenCap: 5,
     action: "custom",
   };
   await sdk.scrapeHtml(URL_TARGET, legacy);
@@ -175,7 +174,11 @@ test("undocumented options never reach the wire", async () => {
     warmStart: true,
     blockResources: true,
   });
-  await sdk.scrapeJson(URL_TARGET, { ...legacy, markdown: true });
+  await sdk.scrapeJson(URL_TARGET, {
+    ...legacy,
+    markdown: true,
+    cookies: "cookie_name=value",
+  });
   for (const call of calls)
     assert.ok(!call.url.searchParams.has("action"), call.url.search);
   assert.deepEqual(
@@ -199,16 +202,16 @@ test("forwards explicit controls in order and preserves false and zero", async (
     geoCode: "ID",
     maxAge: 604800000,
     maxRetries: 0,
+    tokenCap: 1,
   };
-  await sdk.scrapeHtml(URL_TARGET, {
-    ...options,
-    screenshot: "1920x1080-75",
-  });
+  const cookies = " cookie_name=value ";
+  await sdk.scrapeHtml(URL_TARGET, { ...options, screenshot: true, cookies });
   await sdk.scrapeMarkdown(URL_TARGET, {
     ...options,
     browserRendering: true,
+    cookies,
   });
-  await sdk.getScreenshot(URL_TARGET, options);
+  await sdk.getScreenshot(URL_TARGET, { ...options, cookies });
   await sdk.scrapeJson(URL_TARGET, {
     ...options,
     prompt: "Extract prices",
@@ -221,13 +224,14 @@ test("forwards explicit controls in order and preserves false and zero", async (
     waitForSelector: ".ready",
     geoCode: "id",
     saveResult: "true",
+    tokenCap: "1",
     maxAge: "604800000",
     maxRetries: "0",
   };
   const [html, markdown, screenshot, json] = calls.map((call) =>
     Object.fromEntries(call.url.searchParams),
   );
-  // A screenshot needs a rendered page, so it overrides browserRendering: false.
+  // waitForSelector needs a rendered page, so it overrides browserRendering: false.
   assert.deepEqual(html, {
     url: URL_TARGET,
     html: "true",
@@ -235,7 +239,8 @@ test("forwards explicit controls in order and preserves false and zero", async (
     browserRendering: "true",
     ...loading,
     ...shared,
-    screenshot: "1920x1080-75",
+    screenshot: "true",
+    cookies: "cookie_name=value",
   });
   assert.deepEqual(Object.keys(html), [
     "url",
@@ -248,9 +253,11 @@ test("forwards explicit controls in order and preserves false and zero", async (
     "waitForSelector",
     "geoCode",
     "saveResult",
+    "tokenCap",
     "maxAge",
     "maxRetries",
     "screenshot",
+    "cookies",
   ]);
   assert.deepEqual(markdown, {
     url: URL_TARGET,
@@ -260,7 +267,25 @@ test("forwards explicit controls in order and preserves false and zero", async (
     browserRendering: "true",
     ...loading,
     ...shared,
+    cookies: "cookie_name=value",
   });
+  assert.deepEqual(Object.keys(markdown), [
+    "url",
+    "markdown",
+    "html",
+    "screenshot",
+    "browserRendering",
+    "timeout",
+    "warmStart",
+    "blockResources",
+    "waitForSelector",
+    "geoCode",
+    "saveResult",
+    "tokenCap",
+    "maxAge",
+    "maxRetries",
+    "cookies",
+  ]);
   assert.deepEqual(screenshot, {
     url: URL_TARGET,
     screenshot: "full",
@@ -268,30 +293,188 @@ test("forwards explicit controls in order and preserves false and zero", async (
     markdown: "false",
     browserRendering: "true",
     ...shared,
+    cookies: "cookie_name=value",
   });
-  assert.deepEqual(Object.keys(markdown).slice(0, 4), [
-    "url",
-    "markdown",
-    "html",
-    "screenshot",
-  ]);
-  assert.deepEqual(Object.keys(screenshot).slice(0, 5), [
+  assert.deepEqual(Object.keys(screenshot), [
     "url",
     "screenshot",
     "html",
     "markdown",
     "browserRendering",
+    "timeout",
+    "waitForSelector",
+    "geoCode",
+    "saveResult",
+    "tokenCap",
+    "maxAge",
+    "maxRetries",
+    "cookies",
   ]);
   assert.deepEqual(json, {
     url: URL_TARGET,
     prompt: "Extract prices",
     agent: "general",
     html: "false",
-    browserRendering: "false",
+    browserRendering: "true",
     ...loading,
     ...shared,
     screenshot: "true",
   });
+  assert.deepEqual(Object.keys(json), [
+    "url",
+    "prompt",
+    "agent",
+    "html",
+    "browserRendering",
+    "timeout",
+    "warmStart",
+    "blockResources",
+    "waitForSelector",
+    "geoCode",
+    "saveResult",
+    "tokenCap",
+    "maxAge",
+    "maxRetries",
+    "screenshot",
+  ]);
+});
+test("reference example requests produce the documented queries", async () => {
+  calls = [];
+  const target = "https://example.com";
+  const cookies = "cookie_name=value";
+  await sdk.scrapeHtml(target, {
+    browserRendering: true,
+    warmStart: true,
+    waitForSelector: "body",
+    timeout: 120,
+    tokenCap: 20,
+    cookies,
+  });
+  await sdk.scrapeMarkdown(target, {
+    warmStart: true,
+    maxAge: 86400000,
+    tokenCap: 20,
+    cookies,
+  });
+  await sdk.getScreenshot(target, {
+    screenshot: "top",
+    timeout: 120,
+    tokenCap: 20,
+    cookies,
+  });
+  await sdk.scrapeJson(target, {
+    prompt: "...",
+    browserRendering: true,
+    tokenCap: 20,
+  });
+  assert.deepEqual(
+    calls.map((call) => call.url.search),
+    [
+      "?url=https%3A%2F%2Fexample.com&html=true&markdown=false&browserRendering=true&timeout=120&warmStart=true&blockResources=false&waitForSelector=body&saveResult=true&tokenCap=20&maxAge=0&screenshot=false&cookies=cookie_name%3Dvalue",
+      "?url=https%3A%2F%2Fexample.com&markdown=true&html=false&screenshot=false&timeout=300&warmStart=true&blockResources=false&saveResult=true&tokenCap=20&maxAge=86400000&cookies=cookie_name%3Dvalue",
+      "?url=https%3A%2F%2Fexample.com&screenshot=top&html=false&markdown=false&browserRendering=true&timeout=120&saveResult=true&tokenCap=20&maxAge=0&cookies=cookie_name%3Dvalue",
+      "?url=https%3A%2F%2Fexample.com&prompt=...&agent=general&html=true&browserRendering=true&timeout=300&warmStart=false&blockResources=false&saveResult=true&tokenCap=20&maxAge=0&screenshot=false",
+    ],
+  );
+});
+test("waitForSelector forces browserRendering=true in its slot", async () => {
+  for (const name of ["scrapeHtml", "scrapeMarkdown", "scrapeJson"]) {
+    for (const browserRendering of [undefined, true, false]) {
+      calls = [];
+      await sdk[name](URL_TARGET, { browserRendering, waitForSelector: "body" });
+      const keys = [...calls[0].url.searchParams.keys()];
+      assert.equal(
+        calls[0].url.searchParams.get("browserRendering"),
+        "true",
+        `${name} with browserRendering ${browserRendering}`,
+      );
+      assert.equal(calls[0].url.searchParams.get("waitForSelector"), "body");
+      assert.equal(keys.indexOf("browserRendering"), keys.indexOf("timeout") - 1);
+    }
+  }
+  calls = [];
+  await sdk.getScreenshot(URL_TARGET, { waitForSelector: "body" });
+  assert.equal(calls[0].url.searchParams.get("browserRendering"), "true");
+});
+test("tokenCap is sent after saveResult and before maxAge only when set", async () => {
+  for (const name of [
+    "scrapeHtml",
+    "scrapeMarkdown",
+    "getScreenshot",
+    "scrapeJson",
+  ]) {
+    calls = [];
+    await sdk[name](URL_TARGET);
+    await sdk[name](URL_TARGET, { tokenCap: 20 });
+    await sdk[name](URL_TARGET, { tokenCap: 1, maxRetries: 0 });
+    const [unset, twenty, one] = calls.map((call) => call.url);
+    assert.ok(!unset.searchParams.has("tokenCap"), name);
+    assert.ok(
+      twenty.search.includes("&saveResult=true&tokenCap=20&maxAge=0"),
+      `${name}: ${twenty.search}`,
+    );
+    assert.ok(
+      one.search.includes("&saveResult=true&tokenCap=1&maxAge=0&maxRetries=0"),
+      `${name}: ${one.search}`,
+    );
+    assert.deepEqual(
+      [...twenty.searchParams.keys()].filter((key) => key !== "tokenCap"),
+      [...unset.searchParams.keys()],
+      name,
+    );
+  }
+});
+test("cookies are trimmed and sent last by HTML, Markdown, and screenshots", async () => {
+  for (const name of ["scrapeHtml", "scrapeMarkdown", "getScreenshot"]) {
+    calls = [];
+    await sdk[name](URL_TARGET);
+    await sdk[name](URL_TARGET, {
+      cookies: " cookie_name=value; theme=dark ",
+      maxRetries: 0,
+      tokenCap: 20,
+    });
+    const [unset, set] = calls.map((call) => call.url);
+    assert.ok(!unset.searchParams.has("cookies"), name);
+    assert.equal(
+      set.searchParams.get("cookies"),
+      "cookie_name=value; theme=dark",
+    );
+    assert.equal([...set.searchParams.keys()].at(-1), "cookies", name);
+    assert.ok(
+      set.search.endsWith("&cookies=cookie_name%3Dvalue%3B+theme%3Ddark"),
+      `${name}: ${set.search}`,
+    );
+    // Cookies travel only as the query field, never as a Cookie header.
+    for (const call of calls) assert.ok(!("cookie" in call.headers), name);
+  }
+});
+test("JSON, brand, search, and status never send cookies or a stray tokenCap", async () => {
+  calls = [];
+  const stray = { cookies: "cookie_name=value", tokenCap: 20 };
+  await sdk.scrapeJson(URL_TARGET, { cookies: "cookie_name=value" });
+  await sdk.scrapeBrand(URL_TARGET, stray);
+  await sdk.webSearch("web scraping", stray);
+  await sdk.status(stray);
+  const [json, brand, search, status] = calls.map((call) =>
+    Object.fromEntries(call.url.searchParams),
+  );
+  assert.deepEqual(json, DEFAULT_QUERIES.scrapeJson);
+  assert.deepEqual(Object.keys(json), Object.keys(DEFAULT_QUERIES.scrapeJson));
+  assert.deepEqual(brand, {
+    action: "brand-scraping",
+    url: URL_TARGET,
+    bundle: "none",
+  });
+  assert.deepEqual(search, {
+    action: "websearch",
+    query: "web scraping",
+    numResults: "10",
+  });
+  assert.deepEqual(status, {});
+  for (const call of calls) {
+    assert.ok(!call.url.search.includes("cookie"), call.url.search);
+    assert.ok(!("cookie" in call.headers));
+  }
 });
 test("browser rendering is omitted unless set and preserves false", async () => {
   for (const name of ["scrapeHtml", "scrapeMarkdown", "scrapeJson"]) {
@@ -305,39 +488,34 @@ test("browser rendering is omitted unless set and preserves false", async () => 
     }
   }
 });
-test("Scrape HTML sends every documented screenshot capture", async () => {
+test("Scrape HTML always sends a boolean screenshot", async () => {
   calls = [];
-  const captures = [
-    false,
-    "full",
-    "top",
-    "100x100",
-    "1280x800",
-    "3840x3840",
-    "1280x800-25",
-    "1920x1080-300",
-  ];
-  for (const screenshot of captures)
+  for (const screenshot of [undefined, false, true])
     await sdk.scrapeHtml(URL_TARGET, { screenshot });
   assert.deepEqual(
     calls.map((call) => call.url.searchParams.get("screenshot")),
-    captures.map(String),
+    ["false", "false", "true"],
   );
+  for (const call of calls)
+    assert.equal([...call.url.searchParams.keys()].at(-1), "screenshot");
 });
 test("a Scrape HTML screenshot always sends browserRendering=true", async () => {
-  for (const screenshot of [false, "full", "top", "1280x800-75"]) {
+  for (const screenshot of [false, true]) {
     for (const browserRendering of [undefined, true, false]) {
       calls = [];
       await sdk.scrapeHtml(URL_TARGET, { screenshot, browserRendering });
+      const keys = [...calls[0].url.searchParams.keys()];
       assert.equal(
         calls[0].url.searchParams.get("browserRendering"),
-        screenshot === false
-          ? browserRendering === undefined
+        screenshot
+          ? "true"
+          : browserRendering === undefined
             ? null
-            : String(browserRendering)
-          : "true",
+            : String(browserRendering),
         `${screenshot} with browserRendering ${browserRendering}`,
       );
+      if (keys.includes("browserRendering"))
+        assert.equal(keys.indexOf("browserRendering"), 3);
     }
   }
 });
@@ -396,7 +574,12 @@ test("web search sends a country only when set", async () => {
 test("long JSON prompts use POST with only extraction fields in body", async () => {
   calls = [];
   const prompt = "é &".repeat(4000);
-  await sdk.scrapeJson(URL_TARGET, { prompt, maxRetries: 0, saveResult: true });
+  await sdk.scrapeJson(URL_TARGET, {
+    prompt,
+    maxRetries: 0,
+    tokenCap: 20,
+    saveResult: true,
+  });
   const req = calls[0];
   assert.equal(req.method, "POST");
   assert.deepEqual(JSON.parse(req.body), {
@@ -410,9 +593,25 @@ test("long JSON prompts use POST with only extraction fields in body", async () 
     html: "true",
     ...LOADING_DEFAULTS,
     ...SHARED_DEFAULTS,
+    tokenCap: "20",
     maxRetries: "0",
     screenshot: "false",
   });
+  // Every field except url, prompt, and agent stays in the query, in order.
+  assert.deepEqual(
+    [...req.url.searchParams.keys()],
+    [
+      "html",
+      "timeout",
+      "warmStart",
+      "blockResources",
+      "saveResult",
+      "tokenCap",
+      "maxAge",
+      "maxRetries",
+      "screenshot",
+    ],
+  );
 });
 
 for (const name of ["scrapeHtml", "scrapeMarkdown", "scrapeJson"])
@@ -461,6 +660,8 @@ test("Get screenshot sends the requested area in the documented order", async ()
     geoCode: "GB",
     maxAge: 60000,
     maxRetries: 0,
+    tokenCap: 20,
+    cookies: "cookie_name=value",
   });
   assert.deepEqual(Object.keys(Object.fromEntries(calls[0].url.searchParams)), [
     "url",
@@ -472,8 +673,10 @@ test("Get screenshot sends the requested area in the documented order", async ()
     "waitForSelector",
     "geoCode",
     "saveResult",
+    "tokenCap",
     "maxAge",
     "maxRetries",
+    "cookies",
   ]);
 });
 test("Get screenshot ignores loading controls", async () => {

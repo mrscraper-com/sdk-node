@@ -19,7 +19,6 @@ export type {
   BrandOptions,
   PageData,
   ScreenshotArea,
-  ScreenshotCapture,
   WebSearchOptions,
   WebSearchResult,
   WebSearchResponse,

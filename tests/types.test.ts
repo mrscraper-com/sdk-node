@@ -11,7 +11,6 @@ import type {
   MrScraperResponse,
   PageData,
   ScreenshotArea,
-  ScreenshotCapture,
   WebSearchResponse,
 } from "../src/index.js";
 const a: Promise<MrScraperResponse<unknown>> = status();
@@ -26,7 +25,9 @@ const h: Promise<MrScraperResponse<PageData>> = scrapeHtml(
     geoCode: "gb",
     maxAge: 86400000,
     maxRetries: 0,
-    screenshot: "1920x1080-75",
+    screenshot: true,
+    tokenCap: 20,
+    cookies: "cookie_name=value",
   },
 );
 const w: Promise<MrScraperResponse<WebSearchResponse>> = webSearch("test", {
@@ -34,12 +35,17 @@ const w: Promise<MrScraperResponse<WebSearchResponse>> = webSearch("test", {
   numResults: 20,
 });
 void [a, h, w];
-const captures: ScreenshotCapture[] = [false, "full", "top", "1280x800"];
-void captures;
-void scrapeMarkdown("https://example.com", { maxAge: 0 });
+void scrapeHtml("https://example.com", { screenshot: false });
+void scrapeMarkdown("https://example.com", {
+  maxAge: 0,
+  tokenCap: 20,
+  cookies: "cookie_name=value",
+});
 void getScreenshot("https://example.com", {
   waitForSelector: "#results",
   geoCode: "de",
+  tokenCap: 20,
+  cookies: "cookie_name=value",
 });
 void scrapeBrand("https://example.com");
 void scrapeJson<{ title: string }>("https://example.com", {
@@ -49,9 +55,32 @@ void scrapeJson<{ title: string }>("https://example.com", {
   warmStart: true,
   blockResources: true,
   waitForSelector: "body",
+  tokenCap: 20,
 });
-// @ts-expect-error Scrape HTML screenshots are false or a capture string
-void scrapeHtml("https://example.com", { screenshot: true });
+// @ts-expect-error Scrape HTML screenshots are a boolean
+void scrapeHtml("https://example.com", { screenshot: "full" });
+// @ts-expect-error Scrape HTML screenshots are a boolean
+void scrapeHtml("https://example.com", { screenshot: "top" });
+// @ts-expect-error Scrape HTML screenshots are a boolean
+void scrapeHtml("https://example.com", { screenshot: "1920x1080-75" });
+// @ts-expect-error tokenCap is a number
+void scrapeHtml("https://example.com", { tokenCap: "20" });
+// @ts-expect-error cookies are a string
+void scrapeMarkdown("https://example.com", { cookies: 1 });
+// @ts-expect-error Scrape JSON does not accept cookies
+void scrapeJson("https://example.com", { cookies: "cookie_name=value" });
+// @ts-expect-error brand accepts only the URL and authentication
+void scrapeBrand("https://example.com", { tokenCap: 20 });
+// @ts-expect-error brand accepts only the URL and authentication
+void scrapeBrand("https://example.com", { cookies: "cookie_name=value" });
+// @ts-expect-error search does not accept a token cap
+void webSearch("test", { tokenCap: 20 });
+// @ts-expect-error search does not accept cookies
+void webSearch("test", { cookies: "cookie_name=value" });
+// @ts-expect-error status accepts only authentication
+void status({ tokenCap: 20 });
+// @ts-expect-error status accepts only authentication
+void status({ cookies: "cookie_name=value" });
 // @ts-expect-error Scrape JSON screenshots are a boolean
 void scrapeJson("https://example.com", { screenshot: "full" });
 void getScreenshot("https://example.com", { screenshot: "full" });
@@ -96,10 +125,6 @@ void webSearch("test", { num_results: 10 });
 void scrapeHtml("https://example.com", { saveResult: false });
 // @ts-expect-error results are always saved; saveResult is not an option
 void scrapeJson("https://example.com", { saveResult: false });
-// @ts-expect-error tokenCap is not sent
-void scrapeMarkdown("https://example.com", { tokenCap: 10 });
-// @ts-expect-error tokenCap is not sent
-void getScreenshot("https://example.com", { tokenCap: 10 });
 // @ts-expect-error brand does not save results
 void scrapeBrand("https://example.com", { saveResult: true });
 // @ts-expect-error brand has no cache age
