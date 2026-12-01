@@ -24,24 +24,26 @@ export interface StatusOptions {
 export interface PageOptions {
   /** API key used to authenticate the request. */
   token?: string;
-  /** Maximum seconds to wait for the scrape, from 1 to 330. The HTTP request allows 30 additional seconds. */
+  /** Maximum seconds to wait for the page to fully load before the request times out. Increase for slow or complex pages. */
   timeout?: number;
-  /** CSS selector or text to wait for on the page before returning the result, up to 500 characters. */
+  /** Pause until a specific CSS selector or text appears on the page. Useful for content that loads asynchronously after the initial page load. Requires a rendered page. Setting this parameter automatically forces browserRendering to true. */
   waitForSelector?: string;
   /** Two-letter country code to load the page from, sent in lowercase. */
   geoCode?: string;
-  /** Return a cached result of the same request when it is newer than the selected age. A cached result costs the same tokens as the original scrape. */
+  /** Return a cached result of the same request when it is newer than the selected age. Set to 0 to always fetch fresh results. A cached result costs the same tokens as the original scrape. */
   maxAge?: number;
-  /** Maximum number of retries, as a nonnegative integer. Omit this parameter for no limit. */
+  /** Maximum number of retries, as a non-negative integer. Omit this parameter for no limit. */
   maxRetries?: number;
+  /** Maximum total tokens the scrape and its retries can use. Automatic retries are bounded by this cap, so the total tokens for a single run stay at or below the value you set. Omit for no limit. */
+  tokenCap?: number;
 }
 /** Loading controls accepted by HTML, Markdown, and JSON extraction. */
 export interface LoadingOptions {
-  /** Whether to load the page in a browser: true always does and false never does. Omit it to load the page without a browser first and switch to a browser automatically if the request is blocked. */
+  /** Whether to load the page in a browser: true enables it, false disables it unless required. Omit to try without a browser first and switch automatically if blocked. waitForSelector forces true. */
   browserRendering?: boolean;
-  /** Whether to open the site's home page first to warm the session before loading the target URL. */
+  /** Warm up session before going directly to the target URL. */
   warmStart?: boolean;
-  /** Whether to block images, fonts, and stylesheets while loading the page. */
+  /** Block images, fonts, and stylesheets from loading. Speeds up scraping and reduces bandwidth usage. */
   blockResources?: boolean;
 }
 /** Screenshot area: full, top, or a WIDTHxHEIGHT viewport with an optional -ZOOM percent. */
@@ -50,22 +52,26 @@ export type ScreenshotArea =
   | "top"
   | `${number}x${number}`
   | `${number}x${number}-${number}`;
-/** Scrape HTML screenshot: false for none, or a screenshot area. */
-export type ScreenshotCapture = false | ScreenshotArea;
 export interface HtmlOptions extends PageOptions, LoadingOptions {
-  /** Screenshot to capture with the HTML: false for none, full for the entire page, top for the first viewport, or a WIDTHxHEIGHT viewport from 100 to 3840 pixels with an optional -ZOOM percent from 25 to 300, such as 1280x800 or 1920x1080-75. Setting a screenshot also sends browserRendering=true. */
-  screenshot?: ScreenshotCapture;
+  /** Capture a screenshot too (forces browser rendering). Set to true to include a screenshot, or false (default) for none. */
+  screenshot?: boolean;
+  /** Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. */
+  cookies?: string;
 }
-/** Scrape Markdown accepts the shared page and loading controls. */
+/** Scrape Markdown accepts the shared page and loading controls and cookies. */
 export interface MarkdownOptions extends PageOptions, LoadingOptions {
   // markdown=true, html=false, and screenshot=false are fixed request fields.
+  /** Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. */
+  cookies?: string;
 }
 export interface ScreenshotOptions extends PageOptions {
-  /** Screenshot area to capture: full for the entire scroll height, top for the first viewport, or a WIDTHxHEIGHT viewport from 100 to 3840 pixels with an optional -ZOOM percent from 25 to 300, such as 1280x800 or 1920x1080-75. */
+  /** full (default) captures the entire scroll height, top captures the first viewport, or a custom size WIDTHxHEIGHT with optional -ZOOM, e.g. 1280x800 or 1920x1080-75. Width/height 100 to 3840, zoom 25 to 300. */
   screenshot?: ScreenshotArea;
+  /** Cookies to send to the target site, as name=value pairs separated by semicolons (URL-encoded), for pages behind a login session. The gateway sends them as the Cookie header and never forwards the parameter itself. A standard Cookie request header works too; this parameter wins when both are sent. Requests with cookies skip the result cache. */
+  cookies?: string;
 }
 export interface JsonOptions extends PageOptions, LoadingOptions {
-  /** Instructions describing the data to extract. Append Json Schema: and a JSON schema to shape the output. */
+  /** Describe the data shape you want back (e.g. fields like title, price, rating). This prompt only parses the scraped content. It cannot instruct the scraper flow itself. */
   prompt?: string;
   /** Whether to include the page HTML in the response. */
   html?: boolean;
@@ -131,6 +137,39 @@ export function authHeaders(token: string): Record<string, string> {
   };
 }
 
+/** Values that must not appear in error messages: the API token and any cookies sent, decoded and URL-encoded. */
+function secrets(url: string, token: string): string[] {
+  // fetch trims header values, so the server sees a padded token trimmed.
+  const values = [token, token.trim()];
+  try {
+    const cookies = new URL(url).searchParams.get("cookies");
+    if (cookies !== null) values.push(cookies);
+  } catch {
+    // Without a parseable URL, only the token is known.
+  }
+  return values.flatMap((value) => {
+    // As the request query encodes it (spaces as +), and with spaces as %20.
+    const encoded = new URLSearchParams({ value })
+      .toString()
+      .slice("value=".length);
+    return [value, encoded, encoded.replaceAll("+", "%20")];
+  });
+}
+/** Token and cookies query values in any encoding, redacted as the CLI does. */
+const SECRET_QUERY_VALUE = /([?&](?:token|cookies)=)[^&\s'"\\]+/gi;
+function redact(message: string, values: string[]): string {
+  // One pass, longest value first, so a short value never rewrites part of a
+  // longer one or of a [REDACTED] marker.
+  const pattern = [...new Set(values.filter(Boolean))]
+    .sort((a, b) => b.length - a.length)
+    .map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+  const result = pattern
+    ? message.replace(new RegExp(pattern, "g"), "[REDACTED]")
+    : message;
+  return result.replace(SECRET_QUERY_VALUE, "$1[REDACTED]");
+}
+
 export async function request<T>(
   method: "GET" | "POST",
   url: string,
@@ -139,6 +178,7 @@ export async function request<T>(
   timeoutSeconds: number,
   token: string,
 ): Promise<MrScraperResponse<T>> {
+  const hidden = secrets(url, token);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
   try {
@@ -162,10 +202,7 @@ export async function request<T>(
       } catch {
         // The HTTP status remains useful even when an error body cannot be read.
       }
-      throw new MrScraperError(
-        message.replaceAll(token, "[REDACTED]"),
-        response.status,
-      );
+      throw new MrScraperError(redact(message, hidden), response.status);
     }
     const contentType = (response.headers.get("content-type") ?? "")
       .split(";", 1)[0]
@@ -193,7 +230,7 @@ export async function request<T>(
   } catch (error) {
     if (error instanceof MrScraperError) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    throw new MrScraperError(message.replaceAll(token, "[REDACTED]"));
+    throw new MrScraperError(redact(message, hidden));
   } finally {
     clearTimeout(timer);
   }
@@ -307,13 +344,6 @@ function isScreenshotArea(value: unknown): value is ScreenshotArea {
 }
 const SCREENSHOT_AREA_HINT =
   "WIDTHxHEIGHT from 100 to 3840 pixels with an optional -ZOOM from 25 to 300, such as 1280x800 or 1920x1080-75";
-/** Scrape HTML screenshot: false, full, top, or a custom viewport. */
-function screenshotCapture(value: ScreenshotCapture): ScreenshotCapture {
-  if (value === false || isScreenshotArea(value)) return value;
-  throw new TypeError(
-    `screenshot must be false, full, top, or ${SCREENSHOT_AREA_HINT}`,
-  );
-}
 /** Get screenshot area: full, top, or a custom viewport. */
 function screenshotArea(value: ScreenshotArea): ScreenshotArea {
   if (isScreenshotArea(value)) return value;
@@ -331,6 +361,7 @@ interface PageFields {
   timeout: number;
   waitForSelector?: string;
   geoCode?: string;
+  tokenCap?: number;
   maxAge: number;
   maxRetries?: number;
 }
@@ -344,6 +375,7 @@ function pageFields(url: string, options: PageOptions): PageFields {
     timeout = 300,
     waitForSelector,
     geoCode,
+    tokenCap,
     maxAge = 0,
     maxRetries,
   } = options;
@@ -352,6 +384,9 @@ function pageFields(url: string, options: PageOptions): PageFields {
     timeout: integer("timeout", timeout, 1, MAX_TIMEOUT_SECONDS),
     waitForSelector: selector(waitForSelector),
     geoCode: geoCode === undefined ? undefined : country("geoCode", geoCode),
+    // The scraper gateway ignores a cap of 0 or less, so the minimum is 1.
+    tokenCap:
+      tokenCap === undefined ? undefined : integer("tokenCap", tokenCap, 1),
     maxAge: integer("maxAge", maxAge, 0, MAX_CACHE_AGE_MS),
     maxRetries:
       maxRetries === undefined
@@ -359,12 +394,18 @@ function pageFields(url: string, options: PageOptions): PageFields {
         : integer("maxRetries", maxRetries, 0),
   };
 }
-function loadingFields(options: LoadingOptions): LoadingFields {
+function loadingFields(
+  options: LoadingOptions,
+  page: PageFields,
+): LoadingFields {
+  const browserRendering =
+    options.browserRendering === undefined
+      ? undefined
+      : boolean("browserRendering", options.browserRendering);
   return {
+    // waitForSelector needs a rendered page, so it forces browserRendering=true.
     browserRendering:
-      options.browserRendering === undefined
-        ? undefined
-        : boolean("browserRendering", options.browserRendering),
+      page.waitForSelector === undefined ? browserRendering : true,
     warmStart: boolean("warmStart", options.warmStart ?? false),
     blockResources: boolean("blockResources", options.blockResources ?? false),
   };
@@ -383,6 +424,7 @@ function sharedFields(
     geoCode: page.geoCode,
     // Results are always saved to the dashboard; saveResult is not an option.
     saveResult: true,
+    tokenCap: page.tokenCap,
     maxAge: page.maxAge,
     maxRetries: page.maxRetries,
   };
@@ -419,16 +461,17 @@ export async function scrapeHtml<T = PageData>(
   options: HtmlOptions = {},
 ): Promise<MrScraperResponse<T>> {
   const page = pageFields(url, options);
-  const loading = loadingFields(options);
-  const screenshot = screenshotCapture(options.screenshot ?? false);
+  const loading = loadingFields(options, page);
+  const screenshot = boolean("screenshot", options.screenshot ?? false);
   // A screenshot needs a rendered page, so it always sends browserRendering=true.
-  if (screenshot !== false) loading.browserRendering = true;
+  if (screenshot) loading.browserRendering = true;
   const params = compact({
     url: page.url,
     html: true,
     markdown: false,
     ...sharedFields(page, loading),
     screenshot,
+    cookies: optionalText("cookies", options.cookies),
   });
   return get<T>(params, options, page.timeout + 30);
 }
@@ -446,7 +489,8 @@ export async function scrapeMarkdown<T = PageData>(
     markdown: true,
     html: false,
     screenshot: false,
-    ...sharedFields(page, loadingFields(options)),
+    ...sharedFields(page, loadingFields(options, page)),
+    cookies: optionalText("cookies", options.cookies),
   });
   return get<T>(params, options, page.timeout + 30);
 }
@@ -467,10 +511,11 @@ export async function getScreenshot<T = PageData>(
     html: false,
     markdown: false,
     ...sharedFields(page, { browserRendering: true }),
+    cookies: optionalText("cookies", options.cookies),
   });
   return get<T>(params, options, page.timeout + 30);
 }
-/** Extract structured JSON from a page using a natural-language prompt. Append Json Schema: and a JSON schema to shape the output.
+/** Extract structured JSON from a page using a natural-language prompt.
  * @param url Absolute HTTP or HTTPS URL of the page to process.
  * @param options Service options and authentication.
  */
@@ -488,7 +533,7 @@ export async function scrapeJson<T = unknown>(
     prompt,
     agent: "general",
     html,
-    ...sharedFields(page, loadingFields(options)),
+    ...sharedFields(page, loadingFields(options, page)),
     screenshot,
   });
   const token = requireToken(options.token);

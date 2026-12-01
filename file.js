@@ -28,17 +28,19 @@ Usage: node file.js [all] [url] [query]
 Services: ${Object.keys(services).join(", ")}
 Examples:
   node file.js scrapeHtml https://example.com
-  node file.js scrapeHtml https://example.com '{"screenshot":"top","maxAge":3600000,"geoCode":"gb"}'
+  node file.js scrapeHtml https://example.com '{"screenshot":true,"maxAge":3600000,"geoCode":"gb"}'
+  node file.js scrapeHtml https://example.com '{"tokenCap":20,"cookies":"cookie_name=value"}'
   node file.js scrapeMarkdown https://example.com '{"browserRendering":false,"blockResources":true}'
+  node file.js scrapeMarkdown https://example.com '{"tokenCap":20,"cookies":"cookie_name=value"}'
   node file.js getScreenshot https://example.com '{"waitForSelector":"body","timeout":120}'
-  node file.js getScreenshot https://example.com '{"screenshot":"top"}'
+  node file.js getScreenshot https://example.com '{"screenshot":"top","tokenCap":20,"cookies":"cookie_name=value"}'
   node file.js getScreenshot https://example.com '{"screenshot":"1920x1080-75"}'
   node file.js scrapeBrand https://example.com
-  node file.js scrapeJson https://example.com '{"prompt":"Extract titles and prices","html":false}'
+  node file.js scrapeJson https://example.com '{"prompt":"Extract titles and prices","html":false,"tokenCap":20}'
   node file.js webSearch "web scraping" '{"country":"id","numResults":20}'
 Options use the camelCase names documented in the README, such as browserRendering,
 timeout, warmStart, blockResources, waitForSelector, geoCode, maxAge,
-maxRetries, and screenshot. Results are always saved to the dashboard.
+maxRetries, tokenCap, cookies, and screenshot. Results are always saved to the dashboard.
 All mode attempts all seven services, continues after failures, and reports a summary.
 These are live calls and spend quota. Responses and screenshots are saved under manual-results/.`;
 
@@ -95,7 +97,8 @@ async function run(label, request) {
       typeof result.data?.screenshot === "string" &&
       !/^https?:\/\//i.test(result.data.screenshot)
     ) {
-      // getScreenshot returns screenshots as base64 inside its JSON response.
+      // getScreenshot, and scrapeHtml or scrapeJson with screenshot: true,
+      // return base64 screenshots inside their JSON responses.
       const bytes = Buffer.from(
         result.data.screenshot.replace(/^data:[^,]*,/, ""),
         "base64",
